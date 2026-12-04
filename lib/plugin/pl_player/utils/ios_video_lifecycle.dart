@@ -1,10 +1,15 @@
-/// iOS 退到后台前释放视频轨道，避免失效的 VideoToolbox 会话一直回退到软解。
+/// iOS 前后台切换时的视频解码器生命周期管理，避免失效的 VideoToolbox 会话持续回退到软解。
+///
+/// - 暂停态退后台（退后台自动暂停或已手动暂停）：保留视频轨和内存缓冲，仅在真正进入
+///   后台后回前台时重建硬解解码器，避免关闭视频轨清空 demuxer 缓存导致重新拉流加载；
+/// - 后台继续播放音频：退后台前关闭视频轨避免后台解码/渲染，回前台后再恢复视频轨。
 class IOSVideoLifecycle {
   IOSVideoLifecycle({
     required this.isPlaying,
     required this.videoTrack,
     required this.setPlaying,
     required this.setVideoTrack,
+    required this.reinitVideoDecoder,
     required this.onError,
   });
 
@@ -12,33 +17,69 @@ class IOSVideoLifecycle {
   final String Function() videoTrack;
   final Future<void> Function(bool playing) setPlaying;
   final Future<void> Function(String track) setVideoTrack;
+  final Future<void> Function() reinitVideoDecoder;
   final void Function(Object error, StackTrace stack) onError;
 
   Future<void> _pending = Future.value();
-  bool _background = false;
+  bool _suspended = false;
   bool _resumePlayback = false;
+  bool _reinitDecoder = false;
   String? _videoTrack;
   int _generation = 0;
   bool _disposed = false;
+
+  bool _hasActiveVideoTrack() {
+    final track = videoTrack();
+    return track.isNotEmpty && track != 'no';
+  }
 
   Future<void> suspend({
     required bool pausePlayback,
     required bool releaseVideo,
     required bool keepVideo,
+    bool canDetachVideo = true,
+    bool enteredBackground = true,
   }) {
-    if (_disposed || _background || keepVideo) return _pending;
-    _background = true;
-    _resumePlayback |= pausePlayback && isPlaying();
-    if (releaseVideo && _videoTrack == null) {
-      final track = videoTrack();
-      if (track.isNotEmpty && track != 'no') _videoTrack = track;
+    if (_disposed || keepVideo) return _pending;
+    if (_suspended) {
+      // 从 inactive 真正进入后台（hidden/paused）时再标记需要重建解码器，
+      // 避免下拉控制中心等短暂失焦触发不必要的重建。
+      if (enteredBackground &&
+          releaseVideo &&
+          _videoTrack == null &&
+          !_reinitDecoder &&
+          _hasActiveVideoTrack()) {
+        _reinitDecoder = true;
+      }
+      return _pending;
+    }
+
+    _suspended = true;
+    final playing = isPlaying();
+    final willPause = pausePlayback && playing;
+    _resumePlayback |= willPause;
+    final keepPlayingInBackground = !pausePlayback && playing;
+
+    if (releaseVideo) {
+      if (keepPlayingInBackground) {
+        if (canDetachVideo && _videoTrack == null) {
+          final track = videoTrack();
+          if (track.isNotEmpty && track != 'no') _videoTrack = track;
+        }
+      } else if (enteredBackground && _hasActiveVideoTrack()) {
+        _reinitDecoder = true;
+      }
+    }
+
+    if (!willPause && _videoTrack == null) {
+      return _pending;
     }
     return _enqueue(background: true);
   }
 
   Future<void> resume() {
-    if (_disposed || !_background) return _pending;
-    _background = false;
+    if (_disposed || !_suspended) return _pending;
+    _suspended = false;
     return _enqueue(background: false);
   }
 
@@ -50,16 +91,24 @@ class IOSVideoLifecycle {
       if (!_isCurrent(generation)) return;
       try {
         if (background) {
-          if (_resumePlayback) await setPlaying(false);
-          if (!_isCurrent(generation)) return;
-          if (_videoTrack != null) await setVideoTrack('no');
+          if (!_suspended) return;
+          if (_resumePlayback && isPlaying()) await setPlaying(false);
+          if (!_isCurrent(generation) || !_suspended) return;
+          if (_videoTrack != null && videoTrack() != 'no') {
+            await setVideoTrack('no');
+          }
         } else {
-          if (_background) return;
-          if (_videoTrack case final track?) await setVideoTrack(track);
-          if (!_isCurrent(generation) || _background) return;
-          if (_resumePlayback) await setPlaying(true);
-          if (!_isCurrent(generation) || _background) return;
+          if (_suspended) return;
+          if (_videoTrack case final track?) {
+            await setVideoTrack(track);
+          } else if (_reinitDecoder) {
+            await reinitVideoDecoder();
+          }
+          if (!_isCurrent(generation) || _suspended) return;
+          if (_resumePlayback && !isPlaying()) await setPlaying(true);
+          if (!_isCurrent(generation) || _suspended) return;
           _videoTrack = null;
+          _reinitDecoder = false;
           _resumePlayback = false;
         }
       } catch (error, stack) {
@@ -71,8 +120,9 @@ class IOSVideoLifecycle {
   /// 换源后不能把上一段视频的轨道和播放状态恢复到新视频。
   void reset() {
     _generation++;
-    _background = false;
+    _suspended = false;
     _resumePlayback = false;
+    _reinitDecoder = false;
     _videoTrack = null;
   }
 

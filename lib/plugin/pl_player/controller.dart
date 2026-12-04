@@ -613,13 +613,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       unawaited(
         lifecycle.suspend(
           pausePlayback: !continuePlayInBackground.value,
+          releaseVideo: hwdec != null && hwdec != 'no' && !onlyPlayAudio.value,
           // 无音轨时不能关闭唯一的视频轨道，否则 mpv 会结束当前媒体。
-          releaseVideo:
-              hwdec != null &&
-              hwdec != 'no' &&
-              !onlyPlayAudio.value &&
-              _videoPlayerController?.state.track.audio.id != 'no',
+          canDetachVideo: _videoPlayerController?.state.track.audio.id != 'no',
           keepVideo: IOSPipHelper.needsUpdate,
+          enteredBackground: state != .inactive,
         ),
       );
     }
@@ -871,6 +869,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     final opt = {
       'video-sync': Pref.videoSync,
       if (Platform.isAndroid) 'ao': Pref.audioOutput,
+      // iOS 退后台系统会回收闲置 TCP 连接，启用 FFmpeg 断连重连避免回前台恢复时卡住重开流。
+      if (Platform.isIOS) 'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3',
       'volume':
           (PlatformUtils.isMobile ? Pref.playerVolume : volume.value * 100)
               .toString(),
@@ -910,9 +910,26 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         isPlaying: () => player.state.playing,
         videoTrack: () => player.state.track.video.id,
         setPlaying: (playing) => playing ? player.play() : player.pause(),
-        // 使用文件局部选项，异步切换期间换源也不会把新视频禁用。
+        // 使用文件局部选项，异步切换期间换源也不会影响新视频。
         setVideoTrack: (track) =>
             player.command(['set', 'file-local-options/vid', track]),
+        reinitVideoDecoder: () {
+          final target = hwdec;
+          if (target == null || target == 'no') return Future.value();
+          // 同步连续入队，让 mpv 在同一事件循环内重建 hwdec 并从内存缓存精确 seek，
+          // 避免退后台卸载 vid 清空整个 demuxer 缓存。
+          final disable = player.command(const [
+            'set',
+            'file-local-options/hwdec',
+            'no',
+          ]);
+          final enable = player.command([
+            'set',
+            'file-local-options/hwdec',
+            target,
+          ]);
+          return Future.wait([disable, enable]);
+        },
         onError: Utils.reportError,
       );
     }
@@ -962,6 +979,16 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         ...buffer,
       'video-rotate': ?rotate?.toString(),
     };
+    if (Platform.isIOS && !isLive && dataSource is! FileSource) {
+      // iOS 回前台重建 hwdec 会回溯到前一个关键帧，默认 4MB 后向缓存在高码率下可能装不下
+      // 单个 GOP 而退化为网络 seek，保底 16MB 以尽量命中内存缓存。
+      const minIosBackBytes = 16 * 0x100000;
+      final backBytes =
+          int.tryParse(extras['demuxer-max-back-bytes'] ?? '') ?? 0;
+      if (backBytes < minIosBackBytes) {
+        extras['demuxer-max-back-bytes'] = minIosBackBytes.toString();
+      }
+    }
 
     String video = dataSource.videoSource;
     if (dataSource.audioSource case final audio? when (audio.isNotEmpty)) {
@@ -1163,7 +1190,21 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           if (event.startsWith('tcp: ffurl_read returned ') ||
               event.startsWith("Failed to open https://") ||
               event.startsWith("Can not open external file https://")) {
-            Timer(const Duration(milliseconds: 3000), refreshPlayer);
+            if (Platform.isIOS) {
+              EasyThrottle.throttle(
+                'controllerStream.error.listen.live',
+                const Duration(milliseconds: 5000),
+                () => Timer(const Duration(milliseconds: 1500), () {
+                  if (_playerCount > 0 &&
+                      playerStatus.isPlaying &&
+                      isBuffering.value) {
+                    refreshPlayer();
+                  }
+                }),
+              );
+            } else {
+              Timer(const Duration(milliseconds: 3000), refreshPlayer);
+            }
           }
           return;
         }
@@ -1172,6 +1213,26 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             //tcp: ffurl_read returned 0xdfb9b0bb
             //tcp: ffurl_read returned 0xffffff99
             event.startsWith('tcp: ffurl_read returned ')) {
+          if (Platform.isIOS) {
+            if (!playerStatus.isPlaying) return;
+            EasyThrottle.throttle(
+              'controllerStream.error.listen',
+              const Duration(milliseconds: 5000),
+              () => Timer(const Duration(milliseconds: 1500), () {
+                if (_playerCount > 0 &&
+                    playerStatus.isPlaying &&
+                    isBuffering.value &&
+                    buffered.value <= position.value) {
+                  SmartDialog.showToast(
+                    '视频链接打开失败，重试中',
+                    displayTime: const Duration(milliseconds: 500),
+                  );
+                  refreshPlayer();
+                }
+              }),
+            );
+            return;
+          }
           EasyThrottle.throttle(
             'controllerStream.error.listen',
             const Duration(milliseconds: 10000),

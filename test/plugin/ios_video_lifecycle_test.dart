@@ -10,6 +10,7 @@ class _Player {
   final errors = <Object>[];
   Completer<void>? pauseGate;
   Completer<void>? detachGate;
+  Completer<void>? reinitGate;
   bool failRestore = false;
 
   late final lifecycle = IOSVideoLifecycle(
@@ -26,61 +27,134 @@ class _Player {
       track = value;
       if (value == 'no') await detachGate?.future;
     },
+    reinitVideoDecoder: () async {
+      calls.add('reinit-hwdec');
+      if (failRestore) throw StateError('reinit failed');
+      await reinitGate?.future;
+    },
     onError: (error, stack) => errors.add(error),
   );
 
   Future<void> background({
     bool pause = true,
     bool releaseVideo = true,
+    bool canDetachVideo = true,
     bool pip = false,
+    bool enteredBackground = true,
   }) => lifecycle.suspend(
     pausePlayback: pause,
     releaseVideo: releaseVideo,
+    canDetachVideo: canDetachVideo,
     keepVideo: pip,
+    enteredBackground: enteredBackground,
   );
 }
 
 void main() {
   test(
-    'recreates the video track before automatically resuming playback',
+    'reinitializes hwdec without detaching the video track when paused in background',
     () async {
       final player = _Player();
-      await player.background();
+      await player.background(enteredBackground: false);
       expect(player.playing, isFalse);
-      expect(player.track, 'no');
+      expect(player.track, '2');
+
+      await player.background(enteredBackground: true);
+      expect(player.track, '2');
 
       await player.lifecycle.resume();
       expect(player.track, '2');
       expect(player.playing, isTrue);
-      expect(player.calls, ['pause', 'video:no', 'video:2', 'play']);
+      expect(player.calls, ['pause', 'reinit-hwdec', 'play']);
     },
   );
 
   test(
-    'recreates the decoder for a manually paused video without playing it',
+    'skips decoder reinit on brief inactive transition without entering background',
+    () async {
+      final player = _Player();
+      await player.background(enteredBackground: false);
+      await player.lifecycle.resume();
+
+      expect(player.track, '2');
+      expect(player.playing, isTrue);
+      expect(player.calls, ['pause', 'play']);
+    },
+  );
+
+  test(
+    'reinitializes hwdec for a manually paused video after background without auto-playing',
     () async {
       final player = _Player()..playing = false;
-      await player.background();
+      await player.background(enteredBackground: false);
+      await player.background(enteredBackground: true);
       await player.lifecycle.resume();
 
       expect(player.track, '2');
       expect(player.playing, isFalse);
+      expect(player.calls, ['reinit-hwdec']);
+    },
+  );
+
+  test(
+    'does nothing for a manually paused video on brief inactive transition',
+    () async {
+      final player = _Player()..playing = false;
+      await player.background(enteredBackground: false);
+      await player.lifecycle.resume();
+
+      expect(player.track, '2');
+      expect(player.playing, isFalse);
+      expect(player.calls, isEmpty);
+    },
+  );
+
+  test(
+    'keeps background audio playing while the video track is detached and restored',
+    () async {
+      final player = _Player();
+      await player.background(pause: false, enteredBackground: false);
+      expect(player.track, 'no');
+      expect(player.playing, isTrue);
+
+      await player.background(pause: false, enteredBackground: true);
+      expect(player.track, 'no');
+
+      await player.lifecycle.resume();
+      expect(player.track, '2');
+      expect(player.playing, isTrue);
       expect(player.calls, ['video:no', 'video:2']);
     },
   );
 
   test(
-    'keeps background audio playing while the video track is released',
+    'reinitializes hwdec without detaching track when background audio is paused',
+    () async {
+      final player = _Player()..playing = false;
+      await player.background(pause: false, enteredBackground: false);
+      await player.background(pause: false, enteredBackground: true);
+      await player.lifecycle.resume();
+
+      expect(player.track, '2');
+      expect(player.playing, isFalse);
+      expect(player.calls, ['reinit-hwdec']);
+    },
+  );
+
+  test(
+    'does not detach video for background playback when there is no audio track',
     () async {
       final player = _Player();
-      await player.background(pause: false);
-      expect(player.track, 'no');
-      expect(player.playing, isTrue);
-
+      await player.background(
+        pause: false,
+        canDetachVideo: false,
+        enteredBackground: false,
+      );
       await player.lifecycle.resume();
+
       expect(player.track, '2');
       expect(player.playing, isTrue);
-      expect(player.calls, ['video:no', 'video:2']);
+      expect(player.calls, isEmpty);
     },
   );
 
@@ -94,7 +168,7 @@ void main() {
     expect(player.calls, isEmpty);
   });
 
-  test('does not change the track when video recovery is disabled', () async {
+  test('does not reinit or detach when video recovery is disabled', () async {
     final player = _Player();
     await player.background(releaseVideo: false);
     await player.lifecycle.resume();
@@ -104,7 +178,7 @@ void main() {
     expect(player.calls, ['pause', 'play']);
   });
 
-  test('does not enable video for audio only playback', () async {
+  test('does not enable video or reinit for audio only playback', () async {
     final player = _Player()..track = 'no';
     await player.background(pause: false);
     await player.lifecycle.resume();
@@ -118,13 +192,14 @@ void main() {
     () async {
       final player = _Player();
       await Future.wait([
-        player.background(),
-        player.background(),
-        player.background(),
+        player.background(enteredBackground: false),
+        player.background(enteredBackground: true),
+        player.background(enteredBackground: true),
+        player.background(enteredBackground: false),
       ]);
       await Future.wait([player.lifecycle.resume(), player.lifecycle.resume()]);
 
-      expect(player.calls, ['pause', 'video:no', 'video:2', 'play']);
+      expect(player.calls, ['pause', 'reinit-hwdec', 'play']);
     },
   );
 
@@ -132,26 +207,48 @@ void main() {
     'does not restore video while a rapid app switch leaves it in background',
     () async {
       final player = _Player()..detachGate = Completer<void>();
-      final firstBackground = player.background();
+      final firstBackground = player.background(pause: false);
       await Future<void>.delayed(Duration.zero);
       final foreground = player.lifecycle.resume();
-      final secondBackground = player.background();
+      final secondBackground = player.background(pause: false);
       player.detachGate!.complete();
       await Future.wait([firstBackground, foreground, secondBackground]);
 
       expect(player.track, 'no');
-      expect(player.playing, isFalse);
-      expect(player.calls, isNot(contains('play')));
+      expect(player.playing, isTrue);
+      expect(player.calls, ['video:no']);
 
       await player.lifecycle.resume();
       expect(player.track, '2');
       expect(player.playing, isTrue);
+      expect(player.calls, ['video:no', 'video:2']);
+    },
+  );
+
+  test(
+    'does not auto-play when returning to background during hwdec reinit',
+    () async {
+      final player = _Player()..reinitGate = Completer<void>();
+      await player.background();
+      final foreground = player.lifecycle.resume();
+      await Future<void>.delayed(Duration.zero);
+      final secondBackground = player.background();
+      player.reinitGate!.complete();
+      await Future.wait([foreground, secondBackground]);
+
+      expect(player.playing, isFalse);
+      expect(player.calls, ['pause', 'reinit-hwdec']);
+
+      player.reinitGate = null;
+      await player.lifecycle.resume();
+      expect(player.playing, isTrue);
+      expect(player.calls, ['pause', 'reinit-hwdec', 'reinit-hwdec', 'play']);
     },
   );
 
   test('does not restore the previous media after a source change', () async {
     final player = _Player()..detachGate = Completer<void>();
-    final background = player.background();
+    final background = player.background(pause: false);
     await Future<void>.delayed(Duration.zero);
     player.lifecycle.reset();
     player
@@ -163,7 +260,7 @@ void main() {
 
     expect(player.track, '7');
     expect(player.playing, isFalse);
-    expect(player.calls, ['pause', 'video:no']);
+    expect(player.calls, ['video:no']);
   });
 
   test('cancels a pending transition when the player is disposed', () async {
@@ -196,7 +293,7 @@ void main() {
   );
 
   test(
-    'reports a restore error and can recover on the next app switch',
+    'reports a hwdec reinit error and can recover on the next app switch',
     () async {
       final player = _Player()..failRestore = true;
       await player.background();
@@ -206,6 +303,23 @@ void main() {
 
       player.failRestore = false;
       await player.background();
+      await player.lifecycle.resume();
+      expect(player.track, '2');
+      expect(player.playing, isTrue);
+    },
+  );
+
+  test(
+    'reports a track restore error and can recover on the next app switch',
+    () async {
+      final player = _Player()..failRestore = true;
+      await player.background(pause: false);
+      await player.lifecycle.resume();
+      expect(player.errors, hasLength(1));
+      expect(player.track, 'no');
+
+      player.failRestore = false;
+      await player.background(pause: false);
       await player.lifecycle.resume();
       expect(player.track, '2');
       expect(player.playing, isTrue);
