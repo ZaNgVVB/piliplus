@@ -337,19 +337,24 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       plPlayerController.onIOSAppLifecycleState(state);
       return;
     }
-    if (!plPlayerController.continuePlayInBackground.value) {
-      late final player = plPlayerController.videoPlayerController;
-      if (const <AppLifecycleState>[.paused, .detached].contains(state)) {
-        if (player != null && player.state.playing) {
-          _pauseDueToPauseUponEnteringBackgroundMode = true;
-          player.pause();
-        }
-      } else {
-        if (_pauseDueToPauseUponEnteringBackgroundMode) {
-          _pauseDueToPauseUponEnteringBackgroundMode = false;
-          player?.play();
-        }
+    late final player = plPlayerController.videoPlayerController;
+    if (const <AppLifecycleState>[.paused, .detached].contains(state)) {
+      plPlayerController.onAppBackground();
+      if (!plPlayerController.continuePlayInBackground.value &&
+          player != null &&
+          player.state.playing) {
+        _pauseDueToPauseUponEnteringBackgroundMode = true;
+        player.pause();
       }
+    } else if (_pauseDueToPauseUponEnteringBackgroundMode) {
+      _pauseDueToPauseUponEnteringBackgroundMode = false;
+      if (!plPlayerController.tryRefreshExpiredSourceOnResume(autoplay: true)) {
+        player?.play();
+      }
+    } else if (state == .resumed) {
+      plPlayerController.tryRefreshExpiredSourceOnResume(
+        autoplay: player?.state.playing ?? false,
+      );
     }
   }
 

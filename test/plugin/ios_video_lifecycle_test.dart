@@ -61,10 +61,12 @@ void main() {
 
       await player.background(enteredBackground: true);
       expect(player.track, '2');
+      expect(player.lifecycle.willResumePlayback, isTrue);
 
       await player.lifecycle.resume();
       expect(player.track, '2');
       expect(player.playing, isTrue);
+      expect(player.lifecycle.willResumePlayback, isFalse);
       expect(player.calls, ['pause', 'reinit-hwdec', 'play']);
     },
   );

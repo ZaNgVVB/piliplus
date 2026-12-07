@@ -28,6 +28,9 @@ class IOSVideoLifecycle {
   int _generation = 0;
   bool _disposed = false;
 
+  /// 是否在退后台时自动暂停并计划于回前台后自动恢复播放。
+  bool get willResumePlayback => _resumePlayback;
+
   bool _hasActiveVideoTrack() {
     final track = videoTrack();
     return track.isNotEmpty && track != 'no';

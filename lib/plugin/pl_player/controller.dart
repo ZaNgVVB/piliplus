@@ -30,6 +30,7 @@ import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/ios_video_lifecycle.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/stream_recovery.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
@@ -73,11 +74,16 @@ import 'package:window_manager/window_manager.dart';
 
 typedef PlayCallback = Future<void>? Function();
 typedef PlayOwner = ({String tag, Type? type});
+typedef SourceRefreshCallback =
+    Future<bool> Function({required Duration seekTo, required bool autoplay});
 
 class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Player? _videoPlayerController;
   VideoController? _videoController;
   IOSVideoLifecycle? _iosVideoLifecycle;
+  final StreamRecovery _streamRecovery = StreamRecovery();
+  SourceRefreshCallback? _onRefreshSource;
+  int _sourceGeneration = 0;
 
   static PlPlayerController? _instance;
 
@@ -95,6 +101,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   int get positionInMilliseconds =>
       videoPlayerController?.state.position.inMilliseconds ?? 0;
+
+  int get _effectivePositionMs {
+    final ms = positionInMilliseconds;
+    return ms > 0 ? ms : position.value * 1000;
+  }
 
   final RxInt buffered = RxInt(0);
 
@@ -604,12 +615,48 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   bool visible = true;
 
+  void onAppBackground() {
+    _streamRecovery.onBackground();
+  }
+
+  /// 回前台时若签名链接已过期（或无过期字段但后台停留过久），主动重新获取播放地址。
+  bool tryRefreshExpiredSourceOnResume({required bool autoplay}) {
+    if (_playerCount == 0 ||
+        isLive ||
+        isFileSource ||
+        _onRefreshSource == null ||
+        dataStatus.value != DataStatus.loaded ||
+        _videoPlayerController == null) {
+      return false;
+    }
+    if (!_streamRecovery.tryBeginResumeRefresh()) {
+      return false;
+    }
+    unawaited(
+      _recoverPlayback(
+        seekTo: Duration(milliseconds: _effectivePositionMs),
+        autoplay: autoplay,
+      ),
+    );
+    return true;
+  }
+
   void onIOSAppLifecycleState(AppLifecycleState state) {
     final lifecycle = _iosVideoLifecycle;
     if (lifecycle == null) return;
     if (state == .resumed) {
+      final shouldAutoPlay =
+          lifecycle.willResumePlayback ||
+          (_videoPlayerController?.state.playing ?? false);
+      if (tryRefreshExpiredSourceOnResume(autoplay: shouldAutoPlay)) {
+        lifecycle.reset();
+        return;
+      }
       unawaited(lifecycle.resume());
     } else {
+      if (state != .inactive) {
+        onAppBackground();
+      }
       unawaited(
         lifecycle.suspend(
           pausePlayback: !continuePlayInBackground.value,
@@ -747,9 +794,22 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     Volume? volume,
     bool autoFullScreenFlag = false,
     int? rotate,
+    SourceRefreshCallback? onRefreshSource,
+    bool isRecovery = false,
   }) async {
     try {
       _processing = true;
+      if (!isRecovery) {
+        _sourceGeneration++;
+      }
+      _onRefreshSource = onRefreshSource;
+      _streamRecovery.onSourceLoaded(
+        urls: dataSource is NetworkSource
+            ? [dataSource.videoSource, dataSource.audioSource]
+            : const [],
+        isVodNetwork: !isLive && dataSource is NetworkSource,
+        isRecovery: isRecovery,
+      );
       this.isLive = isLive;
       _videoType = videoType ?? VideoType.ugc;
       this.width = width;
@@ -869,8 +929,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     final opt = {
       'video-sync': Pref.videoSync,
       if (Platform.isAndroid) 'ao': Pref.audioOutput,
-      // iOS 退后台系统会回收闲置 TCP 连接，启用 FFmpeg 断连重连避免回前台恢复时卡住重开流。
-      if (Platform.isIOS) 'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3',
+      // 退后台或网络抖动导致闲置 TCP 连接被回收时，启用 FFmpeg 断连重连避免卡住或触发提前 EOF。
+      'stream-lavf-o':
+          'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3',
       'volume':
           (PlatformUtils.isMobile ? Pref.playerVolume : volume.value * 100)
               .toString(),
@@ -1024,13 +1085,72 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (dataSource is FileSource) {
       return null;
     }
+    if (!isLive &&
+        _onRefreshSource != null &&
+        _streamRecovery.tryBeginErrorRecovery()) {
+      return _recoverPlayback(
+        seekTo: Duration(milliseconds: _effectivePositionMs),
+        autoplay: true,
+      );
+    }
+    return _reopenCurrentMedia();
+  }
+
+  Future<void>? _reopenCurrentMedia({
+    Duration? seekTo,
+    bool autoplay = true,
+  }) {
     if (_videoPlayerController case final ctr? when (ctr.current.isNotEmpty)) {
       var media = ctr.current.last;
-      if (!isLive) media = media.copyWith(start: ctr.state.position);
+      if (!isLive) {
+        media = media.copyWith(start: seekTo ?? ctr.state.position);
+      }
       _iosVideoLifecycle?.reset();
-      return ctr.open(media, play: true);
+      return ctr.open(media, play: autoplay);
     }
     return null;
+  }
+
+  Future<void> _recoverPlayback({
+    required Duration seekTo,
+    required bool autoplay,
+    bool showToast = false,
+  }) async {
+    if (_playerCount == 0 || isFileSource) {
+      _streamRecovery.finishRecovery(succeeded: false);
+      return;
+    }
+    final generation = _sourceGeneration;
+    if (showToast) {
+      SmartDialog.showToast(
+        '视频链接已失效，正在重新加载',
+        displayTime: const Duration(milliseconds: 800),
+      );
+    }
+    bool succeeded = false;
+    try {
+      final refreshSource = _onRefreshSource;
+      if (!isLive && refreshSource != null) {
+        succeeded = await refreshSource(seekTo: seekTo, autoplay: autoplay);
+      } else {
+        await _reopenCurrentMedia(seekTo: seekTo, autoplay: autoplay);
+        succeeded = true;
+      }
+    } catch (e, s) {
+      if (kDebugMode) debugPrint('recoverPlayback error: $e\n$s');
+      succeeded = false;
+    } finally {
+      if (generation == _sourceGeneration) {
+        _streamRecovery.finishRecovery(succeeded: succeeded);
+        if (!succeeded && _playerCount > 0) {
+          playerStatus = .paused;
+          _startWakeLockTimer();
+          for (final element in _statusListeners) {
+            element(.paused);
+          }
+        }
+      }
+    }
   }
 
   // 开始播放
@@ -1127,19 +1247,42 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       ///completed
       stream.completed.listen((bool completed) {
         if (completed) {
-          playerStatus = .completed;
-          _startWakeLockTimer();
+          final posMs = _effectivePositionMs;
+          final durMs = durationInMilliseconds;
+          switch (_streamRecovery.onCompleted(
+            positionMs: posMs,
+            durationMs: durMs,
+            isVodNetwork: !isLive && !isFileSource,
+          )) {
+            case CompletedAction.complete:
+              playerStatus = .completed;
+              _startWakeLockTimer();
 
-          for (final element in _statusListeners) {
-            element(.completed);
+              for (final element in _statusListeners) {
+                element(.completed);
+              }
+
+              makeHeartBeat(
+                (durMs > 0 && durMs - posMs <= 1000) ? -1 : posMs ~/ 1000,
+                type: .completed,
+              );
+            case CompletedAction.recover:
+              unawaited(
+                _recoverPlayback(
+                  seekTo: Duration(milliseconds: posMs),
+                  autoplay: true,
+                  showToast: true,
+                ),
+              );
+            case CompletedAction.ignore:
+              break;
           }
-
-          makeHeartBeat(-1, type: .completed);
         }
       }),
 
       /// position
       stream.position.listen((Duration position) {
+        _streamRecovery.onPosition(position.inMilliseconds);
         final posInSeconds = position.inSeconds;
 
         if (posInSeconds != this.position.value) {
@@ -1208,47 +1351,32 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           }
           return;
         }
-        if (event.startsWith("Failed to open https://") ||
-            event.startsWith("Can not open external file https://") ||
-            //tcp: ffurl_read returned 0xdfb9b0bb
-            //tcp: ffurl_read returned 0xffffff99
-            event.startsWith('tcp: ffurl_read returned ')) {
-          if (Platform.isIOS) {
-            if (!playerStatus.isPlaying) return;
-            EasyThrottle.throttle(
-              'controllerStream.error.listen',
-              const Duration(milliseconds: 5000),
-              () => Timer(const Duration(milliseconds: 1500), () {
-                if (_playerCount > 0 &&
-                    playerStatus.isPlaying &&
-                    isBuffering.value &&
-                    buffered.value <= position.value) {
-                  SmartDialog.showToast(
-                    '视频链接打开失败，重试中',
-                    displayTime: const Duration(milliseconds: 500),
-                  );
-                  refreshPlayer();
-                }
-              }),
-            );
-            return;
-          }
+        if (StreamRecovery.isRecoverableNetworkError(event)) {
+          if (!playerStatus.isPlaying) return;
+          final generation = _sourceGeneration;
+          final throttleDuration = Platform.isIOS
+              ? const Duration(milliseconds: 5000)
+              : const Duration(milliseconds: 10000);
+          final delay = Platform.isIOS
+              ? const Duration(milliseconds: 1500)
+              : const Duration(milliseconds: 3000);
           EasyThrottle.throttle(
             'controllerStream.error.listen',
-            const Duration(milliseconds: 10000),
-            () => Timer(const Duration(milliseconds: 3000), () {
-              // if (kDebugMode) {
-              //   debugPrint("isBuffering.value: ${isBuffering.value}");
-              // }
-              // if (kDebugMode) {
-              //   debugPrint("_buffered.value: ${_buffered.value}");
-              // }
-              if (isBuffering.value && buffered.value == 0) {
-                SmartDialog.showToast(
-                  '视频链接打开失败，重试中',
-                  displayTime: const Duration(milliseconds: 500),
+            throttleDuration,
+            () => Timer(delay, () {
+              if (generation == _sourceGeneration &&
+                  _playerCount > 0 &&
+                  playerStatus.isPlaying &&
+                  isBuffering.value &&
+                  buffered.value <= position.value &&
+                  _streamRecovery.tryBeginErrorRecovery()) {
+                unawaited(
+                  _recoverPlayback(
+                    seekTo: Duration(milliseconds: _effectivePositionMs),
+                    autoplay: true,
+                    showToast: true,
+                  ),
                 );
-                refreshPlayer();
               }
             }),
           );
@@ -1306,6 +1434,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (position < Duration.zero) {
       position = Duration.zero;
     }
+    _streamRecovery.onManualSeek();
     _heartDuration = position.inSeconds;
 
     if (duration.value != 0) {
@@ -1346,6 +1475,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (_playerCount == 0) return;
     // 播放时自动隐藏控制条
     controls = !hideControls;
+    if (!repeat &&
+        !isLive &&
+        !isFileSource &&
+        _onRefreshSource != null &&
+        !(_videoPlayerController?.state.playing ?? false) &&
+        _streamRecovery.tryBeginExpiredPlayRefresh()) {
+      await _recoverPlayback(
+        seekTo: Duration(milliseconds: _effectivePositionMs),
+        autoplay: true,
+      );
+      return;
+    }
     // repeat为true，将从头播放
     if (repeat) {
       await seekTo(Duration.zero, isSeek: false);
@@ -1502,6 +1643,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (!isLive && isCompleted) {
       await videoPlayerController!.seek(Duration.zero);
       videoPlayerController!.play();
+    } else if (!isLive &&
+        !isFileSource &&
+        _onRefreshSource != null &&
+        !(videoPlayerController?.state.playing ?? false) &&
+        _streamRecovery.tryBeginExpiredPlayRefresh()) {
+      unawaited(
+        _recoverPlayback(
+          seekTo: Duration(milliseconds: _effectivePositionMs),
+          autoplay: true,
+        ),
+      );
     } else {
       videoPlayerController!.playOrPause();
     }
@@ -1780,6 +1932,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     _playerCount = 0;
+    _sourceGeneration++;
+    _onRefreshSource = null;
+    _streamRecovery.reset();
     _iosVideoLifecycle?.dispose();
     _iosVideoLifecycle = null;
     if (removeSafeArea) {

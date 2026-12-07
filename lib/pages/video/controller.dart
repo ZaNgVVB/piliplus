@@ -48,6 +48,7 @@ import 'package:PiliPlus/pages/video/send_danmaku/view.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
+import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/heart_beat_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
@@ -732,6 +733,7 @@ class VideoDetailController extends GetxController
   Future<void> playerInit({
     bool? autoplay,
     bool autoFullScreenFlag = false,
+    bool isRecovery = false,
   }) async {
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
@@ -770,6 +772,8 @@ class VideoDetailController extends GetxController
       volume: volume,
       autoFullScreenFlag: autoFullScreenFlag,
       rotate: _rotate,
+      onRefreshSource: isFileSource ? null : refreshPlayUrl,
+      isRecovery: isRecovery,
     );
 
     if (isClosed) return;
@@ -829,6 +833,112 @@ class VideoDetailController extends GetxController
   }
 
   Volume? volume;
+
+  /// 重新请求当前视频的签名播放地址并从 [seekTo] 处续播（用于链接过期或提前 EOF 恢复）。
+  Future<bool> refreshPlayUrl({
+    required Duration seekTo,
+    required bool autoplay,
+  }) async {
+    if (isClosed || isFileSource || isQuerying) {
+      return false;
+    }
+    final targetBvid = bvid;
+    final targetCid = cid.value;
+    isQuerying = true;
+    try {
+      final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
+      if (isClosed || bvid != targetBvid || cid.value != targetCid) {
+        return false;
+      }
+      if (result case Success(:final response)) {
+        data = response;
+        if (data.dash != null) {
+          await _supplementVideoQualities();
+          if (isClosed || bvid != targetBvid || cid.value != targetCid) {
+            return false;
+          }
+        }
+        volume = data.volume;
+
+        final dash = data.dash;
+        if (dash == null) {
+          if (data.durl case final durl?) {
+            if (durl.length > 1) {
+              final sb = StringBuffer('edl://!no_chapters;');
+              for (final i in durl) {
+                final video = VideoUtils.getCdnUrl(i.playUrls);
+                sb.write('%${video.length}%$video,length=${i.length! / 1000};');
+              }
+              videoUrl = sb.toString();
+            } else {
+              videoUrl = VideoUtils.getCdnUrl(durl.single.playUrls);
+            }
+            audioUrl = '';
+            final videoQuality = VideoQuality.fromFormat(
+              data.quality!,
+              data.supportFormats,
+            );
+            firstVideo = VideoItem(
+              id: data.quality!,
+              baseUrl: videoUrl,
+              codecs: 'avc1',
+              quality: videoQuality,
+            );
+            currentDecodeFormats = VideoDecodeFormatType.AVC;
+            currentVideoQa.value = videoQuality;
+          } else {
+            return false;
+          }
+        } else {
+          final targetQa =
+              currentVideoQa.value?.code ??
+              plPlayerController.cacheVideoQa ??
+              Pref.defaultVideoQa;
+          final (
+            int targetQuality,
+            FormatItem _,
+            VideoDecodeFormatType targetDecode,
+            VideoItem targetVideo,
+          ) = VideoUtils.findTargetVideo(
+            dash.video!,
+            targetQa,
+            response.acceptQuality,
+            response.supportFormats!,
+            [currentDecodeFormats, ...preferCodecs],
+          );
+          firstVideo = targetVideo;
+          currentDecodeFormats = targetDecode;
+          currentVideoQa.value = VideoQuality.fromCode(targetQuality);
+          videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
+
+          final audioList = dash.audio;
+          if (audioList != null && audioList.isNotEmpty) {
+            final firstAudio = VideoUtils.findTargetAudio(
+              audioList,
+              currentAudioQa?.code ?? plPlayerController.cacheAudioQa,
+            );
+            audioUrl = VideoUtils.getCdnUrl(firstAudio.playUrls, isAudio: true);
+            currentAudioQa = AudioQuality.fromCode(firstAudio.id);
+          } else {
+            audioUrl = '';
+          }
+        }
+
+        playedTime = seekTo;
+        defaultST = null;
+        await playerInit(autoplay: autoplay, isRecovery: true);
+        return !isClosed &&
+            bvid == targetBvid &&
+            cid.value == targetCid &&
+            plPlayerController.dataStatus.value == DataStatus.loaded;
+      } else {
+        result.toast();
+        return false;
+      }
+    } finally {
+      isQuerying = false;
+    }
+  }
 
   // 视频链接
   /// TODO: merge [DownloadHttp.getVideoUrl].

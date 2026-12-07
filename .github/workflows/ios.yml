@@ -37,8 +37,8 @@ jobs:
         shell: pwsh
         run: lib/scripts/patch.ps1 iOS
 
-      - name: Test iOS video lifecycle
-        run: flutter test --no-pub test/plugin/ios_video_lifecycle_test.dart
+      - name: Test player lifecycle and recovery
+        run: flutter test --no-pub test/plugin/ios_video_lifecycle_test.dart test/plugin/stream_recovery_test.dart
 
       - name: Build iOS
         run: |
