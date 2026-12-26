@@ -75,4 +75,55 @@ void main() {
     expect(VideoUtils.getCdnUrl([cosov, lookalike, akamai]), akamai);
     expect(VideoUtils.getCdnUrl([cosov, lookalike]), cosov);
   });
+
+  test('mcdn /upgcxcode/ fallback strips non-standard port and uses https', () {
+    const mcdnUpgcxcode =
+        'https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/upgcxcode/01/audio.m4s'
+        '?os=mcdn&og=ali&mcdnid=50066452&orderid=1,3';
+    const httpMcdnUpgcxcode =
+        'http://1.2.3.4:4480/upgcxcode/01/audio.m4s?os=mcdn&orderid=1,3';
+
+    expect(
+      VideoUtils.getCdnUrl(
+        [mcdn, mcdnUpgcxcode],
+        defaultCDNService: CDNService.cos,
+        isAudio: true,
+      ),
+      'https://${CDNService.cos.host}/upgcxcode/01/audio.m4s'
+      '?os=mcdn&og=ali&mcdnid=50066452&orderid=1,3',
+    );
+    expect(
+      VideoUtils.getCdnUrl(
+        [mcdn, mcdnUpgcxcode],
+        defaultCDNService: CDNService.backupUrl,
+      ),
+      'https://${CDNService.ali.host}/upgcxcode/01/audio.m4s'
+      '?os=mcdn&og=ali&mcdnid=50066452&orderid=1,3',
+    );
+    expect(
+      VideoUtils.getCdnUrl(
+        [httpMcdnUpgcxcode],
+        defaultCDNService: CDNService.cos,
+      ),
+      'https://${CDNService.cos.host}/upgcxcode/01/audio.m4s'
+      '?os=mcdn&orderid=1,3',
+    );
+  });
+
+  test('disabled audio CDN mcdn fallback does not reuse configured mirror', () {
+    const mcdnUpgcxcode =
+        'https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/upgcxcode/01/audio.m4s'
+        '?os=mcdn&orderid=1,3';
+    VideoUtils.disableAudioCDN = true;
+
+    expect(
+      VideoUtils.getCdnUrl(
+        [mcdn, mcdnUpgcxcode],
+        defaultCDNService: CDNService.akamai,
+        isAudio: true,
+      ),
+      'https://${CDNService.ali.host}/upgcxcode/01/audio.m4s'
+      '?os=mcdn&orderid=1,3',
+    );
+  });
 }
