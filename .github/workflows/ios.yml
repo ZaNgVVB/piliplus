@@ -37,8 +37,8 @@ jobs:
         shell: pwsh
         run: lib/scripts/patch.ps1 iOS
 
-      - name: Test player lifecycle, recovery, and CDN URL
-        run: flutter test --no-pub test/plugin/ios_video_lifecycle_test.dart test/plugin/stream_recovery_test.dart test/utils/cdn_url_test.dart
+      - name: Test player lifecycle, recovery, CDN, and SponsorBlock
+        run: flutter test --no-pub test/plugin/ios_video_lifecycle_test.dart test/plugin/stream_recovery_test.dart test/utils/cdn_url_test.dart test/http/sponsor_block_api_test.dart
 
       - name: Build iOS
         run: |
