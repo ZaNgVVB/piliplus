@@ -3,7 +3,7 @@ name: Build for iOS
 on:
   push:
     branches:
-      - codex/ios-video-decoder-recovery
+      - main
   workflow_call:
     inputs:
       tag:
