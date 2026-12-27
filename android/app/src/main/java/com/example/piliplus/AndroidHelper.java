@@ -8,10 +8,12 @@ import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
 import android.app.RemoteAction;
 import android.app.SearchManager;
+import android.app.UiModeManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
@@ -46,12 +48,22 @@ public final class AndroidHelper {
 
     public static final boolean isPipAvailable;
 
+    /**
+     * 电视设备：国内电视 ROM 不一定声明 leanback，因此同时参考电视 UI 模式和触摸屏特性。
+     */
+    public static final boolean isTv;
+
     public static volatile boolean isPipMode = false;
 
     static {
-        PackageManager pm = getContext().getPackageManager();
+        Context context = getContext();
+        PackageManager pm = context.getPackageManager();
         isFoldable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE);
         isPipAvailable = pm.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
+        UiModeManager uiModeManager = (UiModeManager) context.getSystemService(Context.UI_MODE_SERVICE);
+        isTv = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                || (uiModeManager != null && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION)
+                || !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
     }
 
     private AndroidHelper() {

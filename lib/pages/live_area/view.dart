@@ -11,6 +11,7 @@ import 'package:PiliPlus/models_new/live/live_area_list/area_list.dart';
 import 'package:PiliPlus/pages/live_area/controller.dart';
 import 'package:PiliPlus/pages/live_area_detail/view.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/tv/tv_focusable.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:flutter_sortable_wrap/sortable_wrap.dart';
 import 'package:get/get.dart';
@@ -224,7 +225,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
     required AreaItem item,
     required VoidCallback onPressed,
   }) {
-    return GestureDetector(
+    return TvGestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (_controller.isEditing.value) {

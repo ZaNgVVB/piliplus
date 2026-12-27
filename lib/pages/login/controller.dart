@@ -52,8 +52,15 @@ class LoginPageController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    tabController = TabController(length: 4, vsync: this)
-      ..addListener(_handleTabChange);
+    // 电视上不方便输入账号密码，默认打开扫码登录
+    tabController = TabController(
+      length: 4,
+      vsync: this,
+      initialIndex: PlatformUtils.isTV ? 2 : 0,
+    )..addListener(_handleTabChange);
+    if (PlatformUtils.isTV) {
+      refreshQRCode();
+    }
   }
 
   @override

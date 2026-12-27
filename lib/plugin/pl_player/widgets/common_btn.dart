@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:PiliPlus/tv/tv_focusable.dart';
 
 class ComBtn extends StatelessWidget {
   final Widget icon;
@@ -25,7 +26,7 @@ class ComBtn extends StatelessWidget {
     final child = SizedBox(
       width: width,
       height: height,
-      child: GestureDetector(
+      child: TvGestureDetector(
         onTap: onTap,
         onLongPress: onLongPress,
         onSecondaryTap: onSecondaryTap,

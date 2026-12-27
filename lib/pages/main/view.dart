@@ -9,6 +9,7 @@ import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/tv/tv_focus_region.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
@@ -348,15 +349,27 @@ class _MainAppState extends PopScopeState<MainApp>
       }
       padding = _padding.copyWith(bottom: 0);
     } else {
-      sideBar = DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(
-            right: BorderSide(
-              color: _colorScheme.outline.withValues(alpha: 0.06),
+      sideBar = TvFocusRegion(
+        id: TvRegionId.mainSidebar,
+        entryMode: TvRegionEntryMode.activeOrRemember,
+        entryResolver: TvFocusRegion.tailVerticalIndex(
+          indexGetter: () => _mainController.selectedIndex.value,
+          countGetter: () => _mainController.navigationBars.length,
+        ),
+        rightRegionIds: const [TvRegionId.mainBody],
+        trapLeft: true,
+        trapUp: true,
+        trapDown: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              right: BorderSide(
+                color: _colorScheme.outline.withValues(alpha: 0.06),
+              ),
             ),
           ),
+          child: _sideBar(),
         ),
-        child: _sideBar(),
       );
       padding = .only(top: _padding.top, right: _padding.right);
     }
@@ -365,7 +378,16 @@ class _MainAppState extends PopScopeState<MainApp>
       child: MainLayout(
         sideBar: sideBar,
         bottomNav: bottomNav,
-        body: Padding(padding: padding, child: child),
+        body: TvFocusRegion(
+          id: TvRegionId.mainBody,
+          isPrimary: true,
+          leftRegionIds: sideBar != null
+              ? const [TvRegionId.mainSidebar]
+              : const [],
+          trapRight: sideBar != null,
+          trapDown: sideBar != null,
+          child: Padding(padding: padding, child: child),
+        ),
       ),
     );
 

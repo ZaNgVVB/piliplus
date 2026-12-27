@@ -56,6 +56,8 @@ import 'package:PiliPlus/plugin/pl_player/view/view.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
+import 'package:PiliPlus/tv/tv_focus_region.dart';
+import 'package:PiliPlus/tv/tv_focusable.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
@@ -377,7 +379,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     removeObserverMobile(this);
 
-    if (Platform.isAndroid && !videoDetailController.setSystemBrightness) {
+    if (Platform.isAndroid &&
+        !PlatformUtils.isTV &&
+        !videoDetailController.setSystemBrightness) {
       ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness();
     }
 
@@ -422,6 +426,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     if (mounted &&
         Platform.isAndroid &&
+        !PlatformUtils.isTV &&
         !videoDetailController.setSystemBrightness) {
       if (videoDetailController.brightness != null) {
         plPlayerController?.brightness.value =
@@ -783,12 +788,23 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: videoWidth,
-          height: videoHeight,
-          child: videoPlayer(
+        TvFocusRegion(
+          id: TvRegionId.videoPlayer,
+          isPrimary: true,
+          rightRegionIds: const [
+            TvRegionId.videoSideContent,
+            TvRegionId.videoSideTabs,
+          ],
+          trapUp: true,
+          trapDown: true,
+          trapLeft: true,
+          child: SizedBox(
             width: videoWidth,
             height: videoHeight,
+            child: videoPlayer(
+              width: videoWidth,
+              height: videoHeight,
+            ),
           ),
         ),
         Offstage(
@@ -801,18 +817,37 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  buildTabBar(),
+                  TvFocusRegion(
+                    id: TvRegionId.videoSideTabs,
+                    entryMode: TvRegionEntryMode.activeOrRemember,
+                    entryResolver: TvFocusRegion.horizontalIndex(
+                      () => videoDetailController.tabCtr.index,
+                    ),
+                    leftRegionIds: const [TvRegionId.videoPlayer],
+                    downRegionIds: const [TvRegionId.videoSideContent],
+                    trapUp: true,
+                    trapRight: true,
+                    child: buildTabBar(),
+                  ),
                   Expanded(
-                    child: tabBarView(
-                      controller: videoDetailController.tabCtr,
-                      children: [
-                        videoIntro(
-                          width: introWidth,
-                          height: maxHeight,
-                        ),
-                        if (videoDetailController.showReply) videoReplyPanel(),
-                        if (_shouldShowSeasonPanel) seasonPanel,
-                      ],
+                    child: TvFocusRegion(
+                      id: TvRegionId.videoSideContent,
+                      upRegionIds: const [TvRegionId.videoSideTabs],
+                      leftRegionIds: const [TvRegionId.videoPlayer],
+                      trapDown: true,
+                      trapRight: true,
+                      child: tabBarView(
+                        controller: videoDetailController.tabCtr,
+                        children: [
+                          videoIntro(
+                            width: introWidth,
+                            height: maxHeight,
+                          ),
+                          if (videoDetailController.showReply)
+                            videoReplyPanel(),
+                          if (_shouldShowSeasonPanel) seasonPanel,
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -913,25 +948,46 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: videoWidth,
-              height: videoHeight,
-              child: videoPlayer(
+            TvFocusRegion(
+              id: TvRegionId.videoPlayer,
+              isPrimary: true,
+              downRegionIds: const [TvRegionId.videoIntro],
+              rightRegionIds: const [
+                TvRegionId.videoSideContent,
+                TvRegionId.videoSideTabs,
+              ],
+              trapUp: true,
+              trapLeft: true,
+              child: SizedBox(
                 width: videoWidth,
                 height: videoHeight,
+                child: videoPlayer(
+                  width: videoWidth,
+                  height: videoHeight,
+                ),
               ),
             ),
             if (!videoDetailController.isFileSource)
               Offstage(
                 offstage: isFullScreen,
-                child: SizedBox(
-                  width: width,
-                  height: introHeight,
-                  child: videoIntro(
+                child: TvFocusRegion(
+                  id: TvRegionId.videoIntro,
+                  upRegionIds: const [TvRegionId.videoPlayer],
+                  rightRegionIds: const [
+                    TvRegionId.videoSideContent,
+                    TvRegionId.videoSideTabs,
+                  ],
+                  trapLeft: true,
+                  trapDown: true,
+                  child: SizedBox(
                     width: width,
                     height: introHeight,
-                    needRelated: false,
-                    needCtr: false,
+                    child: videoIntro(
+                      width: width,
+                      height: introHeight,
+                      needRelated: false,
+                      needCtr: false,
+                    ),
                   ),
                 ),
               ),
@@ -947,35 +1003,59 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  buildTabBar(
-                    introText: '相关视频',
-                    showIntro: videoDetailController.isFileSource
-                        ? true
-                        : showIntro,
+                  TvFocusRegion(
+                    id: TvRegionId.videoSideTabs,
+                    entryMode: TvRegionEntryMode.activeOrRemember,
+                    entryResolver: TvFocusRegion.horizontalIndex(
+                      () => videoDetailController.tabCtr.index,
+                    ),
+                    leftRegionIds: const [TvRegionId.videoPlayer],
+                    downRegionIds: const [TvRegionId.videoSideContent],
+                    trapUp: true,
+                    trapRight: true,
+                    child: buildTabBar(
+                      introText: '相关视频',
+                      showIntro: videoDetailController.isFileSource
+                          ? true
+                          : showIntro,
+                    ),
                   ),
                   Expanded(
-                    child: tabBarView(
-                      controller: videoDetailController.tabCtr,
-                      children: [
-                        if (videoDetailController.isFileSource)
-                          localIntroPanel()
-                        else if (showIntro)
-                          KeepAliveWrapper(
-                            child: CustomScrollView(
-                              key: const PageStorageKey(CommonIntroController),
-                              controller:
-                                  videoDetailController.effectiveIntroScrollCtr,
-                              slivers: [
-                                RelatedVideoPanel(
-                                  key: videoRelatedKey,
-                                  heroTag: heroTag,
-                                ),
-                              ],
-                            ),
-                          ),
-                        if (videoDetailController.showReply) videoReplyPanel(),
-                        if (_shouldShowSeasonPanel) seasonPanel,
+                    child: TvFocusRegion(
+                      id: TvRegionId.videoSideContent,
+                      upRegionIds: const [TvRegionId.videoSideTabs],
+                      leftRegionIds: const [
+                        TvRegionId.videoPlayer,
+                        TvRegionId.videoIntro,
                       ],
+                      trapDown: true,
+                      trapRight: true,
+                      child: tabBarView(
+                        controller: videoDetailController.tabCtr,
+                        children: [
+                          if (videoDetailController.isFileSource)
+                            localIntroPanel()
+                          else if (showIntro)
+                            KeepAliveWrapper(
+                              child: CustomScrollView(
+                                key: const PageStorageKey(
+                                  CommonIntroController,
+                                ),
+                                controller: videoDetailController
+                                    .effectiveIntroScrollCtr,
+                                slivers: [
+                                  RelatedVideoPanel(
+                                    key: videoRelatedKey,
+                                    heroTag: heroTag,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (videoDetailController.showReply)
+                            videoReplyPanel(),
+                          if (_shouldShowSeasonPanel) seasonPanel,
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -1466,7 +1546,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         Obx(() {
           if (!videoDetailController.autoPlay) {
             return Positioned.fill(
-              child: GestureDetector(
+              child: TvGestureDetector(
                 onTap: handlePlay,
                 behavior: .opaque,
                 child: Obx(

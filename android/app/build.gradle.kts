@@ -33,6 +33,14 @@ android {
         targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // 电视版（--android-project-arg tv=1）打一个 ARM 通用包：Flutter 插件默认的
+        // abiFilters 含 x86_64，插件自带的 x86_64 库会让 x86 设备误选架构而缺少 libflutter.so
+        if (project.hasProperty("tv")) {
+            ndk {
+                abiFilters.clear()
+                abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
+            }
+        }
     }
 
     packagingOptions.jniLibs.useLegacyPackaging = true

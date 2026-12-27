@@ -44,6 +44,10 @@ class PlayerFocus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 电视由播放器内的 TvPlayerFocus 处理遥控器，这里不再抢占方向键
+    if (PlatformUtils.isTV) {
+      return child;
+    }
     return Focus(
       autofocus: true,
       onKeyEvent: (node, event) {

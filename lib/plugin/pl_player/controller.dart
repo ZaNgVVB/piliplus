@@ -74,8 +74,10 @@ import 'package:window_manager/window_manager.dart';
 
 typedef PlayCallback = Future<void>? Function();
 typedef PlayOwner = ({String tag, Type? type});
-typedef SourceRefreshCallback =
-    Future<bool> Function({required Duration seekTo, required bool autoplay});
+typedef SourceRefreshCallback = Future<bool> Function({
+  required Duration seekTo,
+  required bool autoplay,
+});
 
 class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Player? _videoPlayerController;
@@ -436,8 +438,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   late List<double> speedList = Pref.speedList;
   late bool enableAutoLongPressSpeed = Pref.enableAutoLongPressSpeed;
+  // 电视用遥控器逐个选择按钮，3 秒太短
   late final showControlDuration = Pref.enableLongShowControl
       ? const Duration(seconds: 30)
+      : PlatformUtils.isTV
+      ? const Duration(seconds: 6)
       : const Duration(seconds: 3);
   // 字幕
   late double subtitleFontScale = Pref.subtitleFontScale;
@@ -722,7 +727,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   // 添加一个私有构造函数
   PlPlayerController._() {
-    if (PlatformUtils.isMobile) {
+    if (PlatformUtils.isMobile && !PlatformUtils.isTV) {
       _orientationListener = NativeDeviceOrientationPlatform.instance
           .onOrientationChanged(
             checkIsAutoRotate: checkIsAutoRotate,
@@ -856,7 +861,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       dataStatus.value = .loaded;
 
       if (autoFullScreenFlag && autoEnterFullScreen) {
-        triggerFullScreen(status: true);
+        if (PlatformUtils.isTV) {
+          await triggerFullScreen(status: true);
+        } else {
+          triggerFullScreen(status: true);
+        }
       }
 
       await _initializePlayer();
@@ -930,8 +939,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       'video-sync': Pref.videoSync,
       if (Platform.isAndroid) 'ao': Pref.audioOutput,
       // 退后台或网络抖动导致闲置 TCP 连接被回收时，启用 FFmpeg 断连重连避免卡住或触发提前 EOF。
-      'stream-lavf-o':
-          'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3',
+      'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3',
       'volume':
           (PlatformUtils.isMobile ? Pref.playerVolume : volume.value * 100)
               .toString(),
@@ -2127,7 +2135,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       if (Platform.isAndroid && _playerCount <= 1) {
         _disableAutoEnterPip();
-        if (!setSystemBrightness) {
+        if (!PlatformUtils.isTV && !setSystemBrightness) {
           ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness();
         }
       }

@@ -1,6 +1,7 @@
 // mpv --hwdec=help
 import 'dart:io' show Platform;
 
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 enum HwDecType {
@@ -42,8 +43,12 @@ enum HwDecType {
   final String desc;
   const HwDecType(this.hwdec, this.desc);
 
+  // Android TV 上直通 mediacodec 在部分电视芯片的 HEVC/AV1 播放中易死锁闪退，
+  // 默认优先使用非直通 mediacodec-copy 以提升稳定性。
   static final String kHwdec = Platform.isAndroid
-      ? kDebugMode
+      ? PlatformUtils.isTV
+            ? [mediacodecCopy.hwdec, autoCopy.hwdec].join(',')
+            : kDebugMode
             ? autoSafe.hwdec
             : [mediacodec.hwdec, autoSafe.hwdec].join(',')
       : auto.hwdec;

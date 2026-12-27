@@ -17,6 +17,7 @@ import 'package:PiliPlus/pages/live/widgets/sliver_pinned_header.dart';
 import 'package:PiliPlus/pages/live_area/view.dart';
 import 'package:PiliPlus/pages/live_follow/view.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/tv/tv_focusable.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -335,7 +336,7 @@ class _LivePageState extends State<LivePage>
               if (index == listLength) {
                 return Align(
                   alignment: const Alignment(0, -0.3),
-                  child: GestureDetector(
+                  child: TvGestureDetector(
                     onTap: () => Get.to(const LiveFollowPage()),
                     child: Container(
                       width: 40,
@@ -357,7 +358,7 @@ class _LivePageState extends State<LivePage>
                 padding: const .only(right: 5),
                 child: SizedBox(
                   width: 65,
-                  child: GestureDetector(
+                  child: TvGestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => PageUtils.toLiveRoom(item.roomid),
                     onLongPress: () {

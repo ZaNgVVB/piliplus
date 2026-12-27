@@ -267,8 +267,10 @@ abstract final class Pref {
     defaultValue: HwDecType.kHwdec,
   );
 
-  static String get videoSync =>
-      _setting.get(SettingBoxKey.videoSync, defaultValue: 'display-resample');
+  static String get videoSync => _setting.get(
+    SettingBoxKey.videoSync,
+    defaultValue: PlatformUtils.isTV ? 'audio' : 'display-resample',
+  );
 
   static String get autosync => _setting.get(
     SettingBoxKey.autosync,
@@ -444,8 +446,9 @@ abstract final class Pref {
   static bool get cdnSpeedTest =>
       _setting.get(SettingBoxKey.cdnSpeedTest, defaultValue: true);
 
+  // 电视版不是上游发布的安装包，默认不提示上游更新
   static bool get autoUpdate =>
-      _setting.get(SettingBoxKey.autoUpdate, defaultValue: true);
+      _setting.get(SettingBoxKey.autoUpdate, defaultValue: !PlatformUtils.isTV);
 
   static bool get horizontalPreview =>
       _setting.get(SettingBoxKey.horizontalPreview, defaultValue: false);
@@ -627,7 +630,7 @@ abstract final class Pref {
   static bool get horizontalScreen {
     bool? horizontalScreen = _setting.get(SettingBoxKey.horizontalScreen);
     if (horizontalScreen == null) {
-      final isTablet = DeviceUtils.isTablet;
+      final isTablet = DeviceUtils.isTablet || PlatformUtils.isTV;
       _setting.put(SettingBoxKey.horizontalScreen, isTablet);
       return isTablet;
     }
@@ -672,8 +675,10 @@ abstract final class Pref {
   static bool get autoExitFullscreen =>
       _setting.get(SettingBoxKey.enableAutoExit, defaultValue: true);
 
-  static bool get autoPlayEnable =>
-      _setting.get(SettingBoxKey.autoPlayEnable, defaultValue: false);
+  static bool get autoPlayEnable => _setting.get(
+    SettingBoxKey.autoPlayEnable,
+    defaultValue: PlatformUtils.isTV,
+  );
 
   static bool get pipNoDanmaku =>
       _setting.get(SettingBoxKey.pipNoDanmaku, defaultValue: false);
@@ -684,8 +689,10 @@ abstract final class Pref {
   static double get defaultTextScale =>
       _setting.get(SettingBoxKey.defaultTextScale, defaultValue: 1.0);
 
-  static double get uiScale =>
-      _setting.get(SettingBoxKey.uiScale, defaultValue: 1.0);
+  static double get uiScale => _setting.get(
+    SettingBoxKey.uiScale,
+    defaultValue: PlatformUtils.isTV ? DeviceUtils.tvUiScale : 1.0,
+  );
 
   static bool get dynamicsWaterfallFlow => _setting.get(
     SettingBoxKey.dynamicsWaterfallFlow,
@@ -879,8 +886,10 @@ abstract final class Pref {
   static bool get enableOnlineTotal =>
       _setting.get(SettingBoxKey.enableOnlineTotal, defaultValue: false);
 
-  static bool get autoEnterFullScreen =>
-      _setting.get(SettingBoxKey.enableAutoEnter, defaultValue: false);
+  static bool get autoEnterFullScreen => _setting.get(
+    SettingBoxKey.enableAutoEnter,
+    defaultValue: PlatformUtils.isTV,
+  );
 
   static bool get enableAutoLongPressSpeed =>
       _setting.get(SettingBoxKey.enableAutoLongPressSpeed, defaultValue: false);
@@ -937,11 +946,16 @@ abstract final class Pref {
     return null;
   }
 
-  static bool get showFsScreenshotBtn =>
-      _setting.get(SettingBoxKey.showFsScreenshotBtn, defaultValue: true);
+  // 电视上锁屏、截图按钮没有意义，默认不显示（避免成为多余的焦点停留点）
+  static bool get showFsScreenshotBtn => _setting.get(
+    SettingBoxKey.showFsScreenshotBtn,
+    defaultValue: !PlatformUtils.isTV,
+  );
 
-  static bool get showFsLockBtn =>
-      _setting.get(SettingBoxKey.showFsLockBtn, defaultValue: true);
+  static bool get showFsLockBtn => _setting.get(
+    SettingBoxKey.showFsLockBtn,
+    defaultValue: !PlatformUtils.isTV,
+  );
 
   static bool get silentDownImg =>
       _setting.get(SettingBoxKey.silentDownImg, defaultValue: false);
@@ -1040,7 +1054,7 @@ abstract final class Pref {
 
   static bool get showBatteryLevel => _setting.get(
     SettingBoxKey.showBatteryLevel,
-    defaultValue: PlatformUtils.isMobile,
+    defaultValue: PlatformUtils.isMobile && !PlatformUtils.isTV,
   );
 
   static FollowOrderType get followOrderType =>

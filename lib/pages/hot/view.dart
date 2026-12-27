@@ -10,6 +10,7 @@ import 'package:PiliPlus/models/model_hot_video_item.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/hot/controller.dart';
 import 'package:PiliPlus/pages/rank/view.dart';
+import 'package:PiliPlus/tv/tv_focusable.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
@@ -34,7 +35,7 @@ class _HotPageState extends State<HotPage>
     required String title,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    return TvGestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Column(

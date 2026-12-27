@@ -50,13 +50,15 @@ class PopupListTile<T> extends StatefulWidget {
 class _PopupListTileState<T> extends State<PopupListTile<T>> {
   final _key = PlatformUtils.isDesktop ? null : GlobalKey();
 
-  void _showButtonMenu(TapUpDetails details, T value) {
-    final thisOffset = details.globalPosition - details.localPosition;
+  void _showButtonMenu(TapUpDetails? details, T value) {
+    final thisBox = context.findRenderObject()! as RenderBox;
+    final thisOffset = details != null
+        ? details.globalPosition - details.localPosition
+        : thisBox.localToGlobal(Offset.zero);
     final double dx;
-    if (PlatformUtils.isDesktop) {
+    if (PlatformUtils.isDesktop && details != null) {
       dx = details.globalPosition.dx + 1;
     } else {
-      final thisBox = context.findRenderObject();
       final titleBox = _key!.currentContext!.findRenderObject() as RenderBox;
       final titleOffset = titleBox.localToGlobal(.zero, ancestor: thisBox);
       dx = thisOffset.dx + titleOffset.dx;
@@ -66,7 +68,7 @@ class _PopupListTileState<T> extends State<PopupListTile<T>> {
       position: RelativeRect.fromLTRB(dx, thisOffset.dy + 5, dx, 0),
       items: widget.itemBuilder(context),
       initialValue: value,
-      requestFocus: false,
+      requestFocus: PlatformUtils.isTV,
     ).then<void>((newValue) {
       if (!mounted) return;
       if (newValue == null || newValue == value) return;
@@ -111,7 +113,10 @@ class _PopupListTileState<T> extends State<PopupListTile<T>> {
       dense: widget.dense,
       safeArea: widget.safeArea,
       enabled: widget.enabled,
-      onTapUp: (details) => _showButtonMenu(details, value),
+      onTap: PlatformUtils.isTV ? () => _showButtonMenu(null, value) : null,
+      onTapUp: PlatformUtils.isTV
+          ? null
+          : (details) => _showButtonMenu(details, value),
       leading: widget.leading,
       title: title,
       titleTextStyle: widget.titleStyle ?? theme.textTheme.titleMedium,

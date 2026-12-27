@@ -49,6 +49,9 @@ import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/forward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
+import 'package:PiliPlus/tv/tv_focus_region.dart';
+import 'package:PiliPlus/tv/tv_focusable.dart';
+import 'package:PiliPlus/tv/tv_player_focus.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
@@ -187,8 +190,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   void _getCurrVolume() {
     FlutterVolumeController.getVolume().then((res) {
-      if (mounted) {
-        plPlayerController.volume.value = res!;
+      if (mounted && res != null) {
+        plPlayerController.volume.value = res;
       }
     });
   }
@@ -279,21 +282,23 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           );
         } catch (_) {}
 
-        try {
-          if (Platform.isIOS || plPlayerController.setSystemBrightness) {
-            _getSystemBrightness();
-            _brightnessListener = ScreenBrightnessPlatform
-                .instance
-                .onSystemScreenBrightnessChanged
-                .listen(_onBrightnessChanged);
-          } else {
-            _getAppBrightness();
-            _brightnessListener = ScreenBrightnessPlatform
-                .instance
-                .onApplicationScreenBrightnessChanged
-                .listen(_onBrightnessChanged);
-          }
-        } catch (_) {}
+        if (!PlatformUtils.isTV) {
+          try {
+            if (Platform.isIOS || plPlayerController.setSystemBrightness) {
+              _getSystemBrightness();
+              _brightnessListener = ScreenBrightnessPlatform
+                  .instance
+                  .onSystemScreenBrightnessChanged
+                  .listen(_onBrightnessChanged);
+            } else {
+              _getAppBrightness();
+              _brightnessListener = ScreenBrightnessPlatform
+                  .instance
+                  .onApplicationScreenBrightnessChanged
+                  .listen(_onBrightnessChanged);
+            }
+          } catch (_) {}
+        }
       });
     }
 
@@ -394,11 +399,40 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     _controlsListener?.cancel();
     _animationController.dispose();
     _transformationController.dispose();
+    _tvControlsNode.dispose();
     _removeDmAction();
     if (PlatformUtils.isMobile) {
       FlutterVolumeController.removeListener();
     }
     super.dispose();
+  }
+
+  /// 电视：控制栏所在的焦点域
+  final FocusScopeNode _tvControlsNode = FocusScopeNode(
+    debugLabel: 'TvPlayerControls',
+  );
+
+  /// 电视：控制栏隐藏或小窗时不参与焦点导航，显示时焦点限制在控制栏内
+  Widget _tvControlsFocus(Widget child) {
+    if (!PlatformUtils.isTV) {
+      return child;
+    }
+    return Obx(
+      () => ExcludeFocus(
+        excluding:
+            !plPlayerController.showControls.value ||
+            !plPlayerController.isFullScreen.value,
+        child: FocusScope(node: _tvControlsNode, child: child),
+      ),
+    );
+  }
+
+  /// 电视菜单键：视频页打开播放设置面板
+  void _showTvSettings() {
+    if ((widget.headerControl.key as GlobalKey?)?.currentState
+        case final HeaderControlState state) {
+      state.showSettingSheet();
+    }
   }
 
   // 动态构建底部控制条
@@ -500,7 +534,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           final type = plPlayerController.superResolutionType.value;
           return PopupMenuButton<SuperResolutionType>(
             tooltip: '超分辨率',
-            requestFocus: false,
+            requestFocus: PlatformUtils.isTV,
             initialValue: type,
             color: Colors.black.withValues(alpha: 0.8),
             itemBuilder: (context) {
@@ -599,7 +633,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           final fit = plPlayerController.videoFit.value;
           return PopupMenuButton<VideoFitType>(
             tooltip: '画面比例',
-            requestFocus: false,
+            requestFocus: PlatformUtils.isTV,
             initialValue: fit,
             color: Colors.black.withValues(alpha: 0.8),
             itemBuilder: (context) {
@@ -638,7 +672,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           if (list != null && list.isNotEmpty) {
             return PopupMenuButton<String>(
               tooltip: '翻译',
-              requestFocus: false,
+              requestFocus: PlatformUtils.isTV,
               initialValue: videoDetailController.currLang.value,
               onSelected: videoDetailController.setLanguage,
               color: Colors.black.withValues(alpha: 0.8),
@@ -684,7 +718,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             final val = videoDetailController.vttSubtitlesIndex.value;
             return PopupMenuButton<int>(
               tooltip: '字幕',
-              requestFocus: false,
+              requestFocus: PlatformUtils.isTV,
               initialValue: val,
               color: Colors.black.withValues(alpha: 0.8),
               itemBuilder: (context) {
@@ -741,7 +775,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       BottomControlType.speed => Obx(
         () => PopupMenuButton<double>(
           tooltip: '倍速',
-          requestFocus: false,
+          requestFocus: PlatformUtils.isTV,
           initialValue: plPlayerController.playbackSpeed,
           color: Colors.black.withValues(alpha: 0.8),
           itemBuilder: (context) {
@@ -787,7 +821,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           final availableQa = videoInfo.dash!.video!.availableVideoQualities;
           return PopupMenuButton<int>(
             tooltip: '画质',
-            requestFocus: false,
+            requestFocus: PlatformUtils.isTV,
             initialValue: currentVideoQa.code,
             color: Colors.black.withValues(alpha: 0.8),
             itemBuilder: (context) {
@@ -1577,42 +1611,64 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           bottom: -1,
           child: ClipRect(
             child: RepaintBoundary(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  AppBarAni(
-                    isTop: true,
-                    controller: _animationController,
-                    isFullScreen: isFullScreen,
-                    removeSafeArea: plPlayerController.removeSafeArea,
-                    child: plPlayerController.isDesktopPip
-                        ? GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onPanStart: (_) => WindowController.instance.window
-                                ?.startDragging(),
-                            child: widget.headerControl,
-                          )
-                        : widget.headerControl,
-                  ),
-                  AppBarAni(
-                    isTop: false,
-                    controller: _animationController,
-                    isFullScreen: isFullScreen,
-                    removeSafeArea: plPlayerController.removeSafeArea,
-                    child:
-                        widget.bottomControl ??
-                        BottomControl(
-                          maxWidth: maxWidth,
-                          isFullScreen: isFullScreen,
-                          controller: plPlayerController,
-                          videoDetailController: videoDetailController,
-                          buildBottomControl: () => buildBottomControl(
-                            videoDetailController,
-                            maxWidth > maxHeight,
-                          ),
-                        ),
-                  ),
-                ],
+              child: _tvControlsFocus(
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    TvFocusRegion(
+                      id: TvRegionId.playerTopBar,
+                      entryMode: TvRegionEntryMode.nearestEdge,
+                      downRegionIds: const [
+                        TvRegionId.playerProgress,
+                        TvRegionId.playerBottomBar,
+                      ],
+                      trapUp: true,
+                      trapLeft: true,
+                      trapRight: true,
+                      child: AppBarAni(
+                        isTop: true,
+                        controller: _animationController,
+                        isFullScreen: isFullScreen,
+                        removeSafeArea: plPlayerController.removeSafeArea,
+                        child: plPlayerController.isDesktopPip
+                            ? GestureDetector(
+                                behavior: HitTestBehavior.translucent,
+                                onPanStart: (_) => WindowController
+                                    .instance
+                                    .window
+                                    ?.startDragging(),
+                                child: widget.headerControl,
+                              )
+                            : widget.headerControl,
+                      ),
+                    ),
+                    AppBarAni(
+                      isTop: false,
+                      controller: _animationController,
+                      isFullScreen: isFullScreen,
+                      removeSafeArea: plPlayerController.removeSafeArea,
+                      child: widget.bottomControl != null
+                          ? TvFocusRegion(
+                              id: TvRegionId.playerBottomBar,
+                              upRegionIds: const [TvRegionId.playerTopBar],
+                              trapDown: true,
+                              trapLeft: true,
+                              trapRight: true,
+                              child: widget.bottomControl!,
+                            )
+                          : BottomControl(
+                              maxWidth: maxWidth,
+                              isFullScreen: isFullScreen,
+                              controller: plPlayerController,
+                              videoDetailController: videoDetailController,
+                              buildBottomControl: () => buildBottomControl(
+                                videoDetailController,
+                                maxWidth > maxHeight,
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1868,7 +1924,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               (plPlayerController.isBuffering.value &&
                   plPlayerController.playerStatus.isPlaying)) {
             return Center(
-              child: GestureDetector(
+              child: TvGestureDetector(
                 onTap: plPlayerController.refreshPlayer,
                 child: Container(
                   padding: const EdgeInsets.all(20),
@@ -1989,6 +2045,14 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               widget.videoDetailController?.showSteinEdgeInfo.value ?? false,
           child: child,
         ),
+      );
+    }
+    if (PlatformUtils.isTV) {
+      return TvPlayerFocus(
+        controller: plPlayerController,
+        controlsNode: _tvControlsNode,
+        onMenu: widget.videoDetailController != null ? _showTvSettings : null,
+        child: child,
       );
     }
     return child;

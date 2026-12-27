@@ -9,6 +9,7 @@ import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/video/ai_conclusion/view.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -39,7 +40,7 @@ class VideoPopupMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton(
+    final menu = PopupMenuButton(
       padding: EdgeInsets.zero,
       icon: Icon(
         Icons.more_vert_outlined,
@@ -336,5 +337,7 @@ class VideoPopupMenu extends StatelessWidget {
               )
               .toList(),
     );
+    // 电视上方向键只在卡片之间移动，这个菜单改由菜单键 / 长按 OK 打开
+    return PlatformUtils.isTV ? ExcludeFocus(child: menu) : menu;
   }
 }

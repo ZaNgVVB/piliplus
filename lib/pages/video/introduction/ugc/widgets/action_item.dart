@@ -64,18 +64,21 @@ class ActionItem extends StatelessWidget {
       child = SizedBox.square(dimension: 28, child: child);
     }
 
+    // 点赞的“按下-抬起”手势用于区分点赞/三连；电视遥控器只有 OK 键（走 onTap），
+    // 因此电视上点赞直接按一次完整的“按下-抬起”处理
+    final pressTriple = _isThumbsUp && !PlatformUtils.isTV;
     child = Material(
       type: .transparency,
       child: InkWell(
         borderRadius: const .all(.circular(6)),
-        onTap: _isThumbsUp ? null : onTap,
+        onTap: _isThumbsUp ? (pressTriple ? null : _onThumbsUpTap) : onTap,
         onLongPress: _isThumbsUp ? null : onLongPress,
         onSecondaryTap: PlatformUtils.isMobile || _isThumbsUp
             ? null
             : onLongPress,
-        onTapDown: _isThumbsUp ? (_) => onStartTriple!() : null,
-        onTapUp: _isThumbsUp ? (_) => onCancelTriple!(true) : null,
-        onTapCancel: _isThumbsUp ? onCancelTriple : null,
+        onTapDown: pressTriple ? (_) => onStartTriple!() : null,
+        onTapUp: pressTriple ? (_) => onCancelTriple!(true) : null,
+        onTapCancel: pressTriple ? onCancelTriple : null,
         child: expand
             ? Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -85,6 +88,11 @@ class ActionItem extends StatelessWidget {
       ),
     );
     return expand ? Expanded(child: child) : child;
+  }
+
+  void _onThumbsUpTap() {
+    onStartTriple!();
+    onCancelTriple!(true);
   }
 
   Widget _buildText(ThemeData theme) {

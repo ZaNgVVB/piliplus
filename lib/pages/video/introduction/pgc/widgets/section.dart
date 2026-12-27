@@ -8,6 +8,7 @@ import 'package:PiliPlus/models_new/pgc/pgc_info_model/section.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart'
     hide EpisodeItem;
 import 'package:PiliPlus/pages/video/introduction/pgc/controller.dart';
+import 'package:PiliPlus/tv/tv_focusable.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
@@ -162,7 +163,7 @@ class _SectionPanelState extends State<SectionPanel> {
     final section = _sections[index];
     return Padding(
       padding: const .only(right: 30),
-      child: GestureDetector(
+      child: TvGestureDetector(
         behavior: .translucent,
         onTap: () => _updateSection(index),
         child: Padding(
@@ -229,7 +230,7 @@ class _SectionPanelState extends State<SectionPanel> {
     final color = item.cid == _pgcController.cid.rawValue
         ? colorScheme.primary
         : colorScheme.onSurface;
-    return GestureDetector(
+    return TvGestureDetector(
       behavior: .translucent,
       onTap: () {
         if (item.cid == null || item.cid == 0) {

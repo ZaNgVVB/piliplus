@@ -212,6 +212,15 @@ extension type AndroidHelper._(jni$_.JObject _$this) implements jni$_.JObject {
       _id_isPipAvailable.getNullable(_class, jni$_.jboolean.type)
           as core$_.bool;
 
+  static final _id_isTv = _class.staticFieldId(
+    r'isTv',
+    r'Z',
+  );
+
+  /// from: `static public final boolean isTv`
+  static core$_.bool get isTv =>
+      _id_isTv.getNullable(_class, jni$_.jboolean.type) as core$_.bool;
+
   static final _id_isPipMode = _class.staticFieldId(
     r'isPipMode',
     r'Z',

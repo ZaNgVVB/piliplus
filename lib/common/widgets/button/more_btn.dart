@@ -1,3 +1,4 @@
+import 'package:PiliPlus/tv/tv_focusable.dart';
 import 'package:material_ui/material_ui.dart';
 
 Widget moreTextButton({
@@ -26,7 +27,7 @@ Widget moreTextButton({
   if (padding != null) {
     child = Padding(padding: padding, child: child);
   }
-  return GestureDetector(
+  return TvGestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
     child: child,

@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/services.dart'
     show SystemChrome, SystemUiOverlay, DeviceOrientation;
 
@@ -24,7 +25,8 @@ void exitDesktopFullScreen() {
 
 List<DeviceOrientation>? _lastOrientation;
 Future<void>? _setPreferredOrientations(List<DeviceOrientation> orientations) {
-  if (_lastOrientation == orientations) {
+  // 电视屏幕无法旋转，请求竖屏只会导致竖屏加两侧黑边
+  if (PlatformUtils.isTV || _lastOrientation == orientations) {
     return null;
   }
   _lastOrientation = orientations;

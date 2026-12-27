@@ -15,6 +15,7 @@ import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/services/service_locator.dart';
+import 'package:PiliPlus/tv/tv_shell.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
@@ -139,7 +140,12 @@ void main() async {
 
   SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
 
-  FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
+  if (PlatformUtils.isTV) {
+    // 遥控器操作时始终显示焦点，不随偶发的触摸事件切换
+    FocusManager.instance.highlightStrategy = .alwaysTraditional;
+  } else {
+    FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
+  }
 
   if (PlatformUtils.isMobile) {
     SystemChrome.setEnabledSystemUIMode(.edgeToEdge);
@@ -151,7 +157,7 @@ void main() async {
         systemNavigationBarContrastEnforced: false,
       ),
     );
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid && !PlatformUtils.isTV) {
       FlutterDisplayMode.supported.then((mode) {
         final String? storageDisplay = GStorage.setting.get(
           SettingBoxKey.displayMode,
@@ -287,6 +293,14 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (light, dark) = getAllTheme();
+    final smartDialogBuilder = FlutterSmartDialog.init(
+      toastBuilder: CustomToast.new,
+      loadingBuilder: LoadingWidget.new,
+      notifyStyle: const FlutterSmartNotifyStyle(
+        warningBuilder: NotifyWarning.new,
+      ),
+      builder: _builder,
+    );
     return GetMaterialApp(
       title: Constants.appName,
       theme: light,
@@ -299,17 +313,16 @@ class MyApp extends StatelessWidget {
       initialRoute: '/',
       getPages: Routes.getPages,
       defaultTransition: Pref.pageTransition,
-      builder: FlutterSmartDialog.init(
-        toastBuilder: CustomToast.new,
-        loadingBuilder: LoadingWidget.new,
-        notifyStyle: const FlutterSmartNotifyStyle(
-          warningBuilder: NotifyWarning.new,
-        ),
-        builder: _builder,
-      ),
+      builder: PlatformUtils.isTV
+          ? (context, child) => TvShell(
+              onBack: _onBack,
+              child: smartDialogBuilder(context, child),
+            )
+          : smartDialogBuilder,
       navigatorObservers: [
         routeObserver,
         FlutterSmartDialog.observer,
+        if (PlatformUtils.isTV) TvFocusNavigatorObserver(),
       ],
       scrollBehavior: PlatformUtils.isDesktop
           ? const CustomScrollBehavior()

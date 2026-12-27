@@ -68,30 +68,30 @@ List<SettingsModel> get playSettings => [
         '当前:「${Pref.superResolutionType.label}」\n默认设置对番剧生效, 其他视频默认关闭\n超分辨率需要启用硬件解码, 若启用硬件解码后仍然不生效, 尝试切换硬件解码器为 auto-copy',
     onTap: _showSuperResolutionDialog,
   ),
-  const SwitchModel(
+  SwitchModel(
     title: '自动播放',
     subtitle: '进入详情页自动播放',
-    leading: Icon(Icons.motion_photos_auto_outlined),
+    leading: const Icon(Icons.motion_photos_auto_outlined),
     setKey: SettingBoxKey.autoPlayEnable,
-    defaultVal: false,
+    defaultVal: PlatformUtils.isTV,
   ),
-  const SwitchModel(
+  SwitchModel(
     title: '全屏显示锁定按钮',
-    leading: Icon(Icons.lock_outline),
+    leading: const Icon(Icons.lock_outline),
     setKey: SettingBoxKey.showFsLockBtn,
-    defaultVal: true,
+    defaultVal: !PlatformUtils.isTV,
   ),
-  const SwitchModel(
+  SwitchModel(
     title: '全屏显示截图按钮',
-    leading: Icon(Icons.photo_camera_outlined),
+    leading: const Icon(Icons.photo_camera_outlined),
     setKey: SettingBoxKey.showFsScreenshotBtn,
-    defaultVal: true,
+    defaultVal: !PlatformUtils.isTV,
   ),
   SwitchModel(
     title: '全屏显示电池电量',
     leading: const Icon(Icons.battery_3_bar),
     setKey: SettingBoxKey.showBatteryLevel,
-    defaultVal: PlatformUtils.isMobile,
+    defaultVal: PlatformUtils.isMobile && !PlatformUtils.isTV,
   ),
   const SwitchModel(
     title: '双击快退/快进',
@@ -298,12 +298,12 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.enableVerticalExpand,
     defaultVal: false,
   ),
-  const SwitchModel(
+  SwitchModel(
     title: '自动全屏',
     subtitle: '视频开始播放时进入全屏',
-    leading: Icon(Icons.fullscreen_outlined),
+    leading: const Icon(Icons.fullscreen_outlined),
     setKey: SettingBoxKey.enableAutoEnter,
-    defaultVal: false,
+    defaultVal: PlatformUtils.isTV,
   ),
   const SwitchModel(
     title: '自动退出全屏',
