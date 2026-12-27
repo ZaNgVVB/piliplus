@@ -36,12 +36,15 @@ abstract final class DownloadHttp {
         != null when isLogin => VideoType.pgc,
         _ => VideoType.ugc,
       },
+      voiceBalance: true,
     );
     if (res case Success(:final response)) {
       final dash = response.dash;
 
       // segments
-      entry.segments = response.clipInfoList;
+      if (ep != null) entry.segments = response.clipInfoList;
+      // volume
+      entry.volume = response.volume;
 
       if (dash != null) {
         final (
@@ -66,20 +69,7 @@ abstract final class DownloadHttp {
               targetFormat.displayDesc ??
               VideoQuality.fromCode(targetQuality).shortDesc;
 
-        final Type2File videoFile = Type2File(
-          id: videoDash.id,
-          baseUrl: videoUrl,
-          bandwidth: videoDash.bandWidth!,
-          codecid: videoDash.codecid!,
-          size: 0,
-          md5: '',
-          noRexcode: false,
-          frameRate: videoDash.frameRate ?? '',
-          width: videoDash.width!,
-          height: videoDash.height!,
-          dashDrmType: 0,
-        );
-        List<Type2File>? audioFileList;
+        Type2File? audioFile;
         final List<AudioItem>? audioList = dash.audio;
         if (audioList != null && audioList.isNotEmpty) {
           final preferAudioQa =
@@ -88,44 +78,76 @@ abstract final class DownloadHttp {
             audioList,
             preferAudioQa,
           );
+
+          entry
+            ..preferedAudioQuality = audioDash.id
+            ..audioQuality = audioDash.id
+            ..audioQualityPithyDescription = audioDash.quality;
+
           final audioUrl = VideoUtils.getCdnUrl(
             audioDash.playUrls,
             isAudio: true,
           );
-          audioFileList = [
-            Type2File(
-              id: audioDash.id,
-              baseUrl: audioUrl,
-              bandwidth: audioDash.bandWidth!,
-              codecid: audioDash.codecid!,
-              size: 0,
-              md5: '',
-              noRexcode: false,
-              frameRate: audioDash.frameRate!,
-              width: audioDash.width!,
-              height: audioDash.height!,
-              dashDrmType: 0,
-            ),
-          ];
+          audioFile = Type2File(
+            id: audioDash.id,
+            baseUrl: audioUrl,
+            bandwidth: audioDash.bandWidth ?? 0,
+            codecid: audioDash.codecid ?? 0,
+            size: 0,
+            md5: '',
+            noRexcode: false,
+            frameRate: audioDash.frameRate ?? '',
+            width: audioDash.width ?? 1,
+            height: audioDash.height ?? 1,
+            dashDrmType: 0,
+          );
           entry.hasDashAudio = true;
         }
+
+        final Type2File videoFile;
+        if (entry.audioOnly) {
+          if (audioFile != null) {
+            videoFile = audioFile;
+            audioFile = null;
+          } else {
+            throw DownloadStatus.noAudioFile;
+          }
+        } else {
+          videoFile = Type2File(
+            id: videoDash.id,
+            baseUrl: videoUrl,
+            bandwidth: videoDash.bandWidth ?? 0,
+            codecid: videoDash.codecid ?? 0,
+            size: 0,
+            md5: '',
+            noRexcode: false,
+            frameRate: videoDash.frameRate ?? '',
+            width: videoDash.width ?? 1,
+            height: videoDash.height ?? 1,
+            dashDrmType: 0,
+          );
+        }
+
         return Type2(
           duration: dash.duration!,
           video: [videoFile],
-          audio: audioFileList,
+          audio: audioFile != null ? [audioFile] : null,
           referer: referer,
           userAgent: userAgent,
         );
       } else {
+        if (entry.audioOnly) {
+          throw DownloadStatus.noAudioFile;
+        }
         final first = response.durl!.first;
         final List<Type1Segment> segmentList = [
           Type1Segment(
             backupUrls: [],
-            bytes: first.size!,
-            duration: first.length!,
+            bytes: first.size ?? 0,
+            duration: first.length ?? 0,
             md5: '',
             metaUrl: '',
-            order: first.order!,
+            order: first.order ?? 0,
             url: VideoUtils.getCdnUrl(first.playUrls),
           ),
         ];

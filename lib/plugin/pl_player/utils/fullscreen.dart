@@ -26,7 +26,9 @@ void exitDesktopFullScreen() {
 List<DeviceOrientation>? _lastOrientation;
 Future<void>? _setPreferredOrientations(List<DeviceOrientation> orientations) {
   // 电视屏幕无法旋转，请求竖屏只会导致竖屏加两侧黑边
-  if (PlatformUtils.isTV || _lastOrientation == orientations) {
+  if (PlatformUtils.isTV || DeviceUtils.isChromeOS) return null;
+
+  if (_lastOrientation == orientations) {
     return null;
   }
   _lastOrientation = orientations;
